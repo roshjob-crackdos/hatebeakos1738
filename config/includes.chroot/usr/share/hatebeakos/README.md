@@ -39,6 +39,3 @@ no support burden, no upkeep promised. Free, forever, as-is.
 
 ## Credits / patches
 Main backpatch: Leftover Crizzack (crack'dOS house patch).
-Small secondary nod: "signs of the swarm" in our own lettering —
-fan tribute, not affiliated with Signs of the Swarm. No band music,
-logo, or album art is included.

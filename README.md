@@ -37,5 +37,3 @@ manager (apt underneath, `--raw` for plain apt). Tools: beakscan (nmap),
 seedcracker (john), cagebreak (aircrack-ng), manybeaks (hydra),
 mimic / regurgitate explain themselves. Real tool names always work.
 
-Fan tribute nod to Signs of the Swarm in our own lettering — not affiliated,
-no band music, logo, or album art included.
