@@ -1,0 +1,3 @@
+#!/bin/sh
+# HatebeakOS alias: manybeaks is hydra. Real name always works too.
+exec hydra "$@"

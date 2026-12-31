@@ -1,0 +1,38 @@
+#!/bin/sh
+# HatebeakOS autostart: one squawk, cheat once, eye wallpaper, rare fart.
+aplay -q /usr/share/hatebeakos/login-squawk.wav >/dev/null 2>&1 &
+# Wallpaper: set on every monitor, creating the xfconf props if needed.
+# v2 only set props that already existed (monitor0/monitorVirtual-1 from
+# skel), so real hardware (eDP-1/LVDS-1/...) got a fresh black backdrop.
+WALL=/usr/share/hatebeakos/eye-wallpaper.png
+set_wall() {
+  base="/backdrop/screen0/monitor$1/workspace0"
+  xfconf-query -c xfce4-desktop -p "$base/last-image" \
+    -n -t string -s "$WALL" 2>/dev/null || \
+  xfconf-query -c xfce4-desktop -p "$base/last-image" \
+    -s "$WALL" 2>/dev/null
+  xfconf-query -c xfce4-desktop -p "$base/image-style" \
+    -n -t int -s 5 2>/dev/null || \
+  xfconf-query -c xfce4-desktop -p "$base/image-style" \
+    -s 5 2>/dev/null
+  xfconf-query -c xfce4-desktop -p "$base/color-style" \
+    -n -t int -s 0 2>/dev/null || \
+  xfconf-query -c xfce4-desktop -p "$base/color-style" \
+    -s 0 2>/dev/null
+}
+for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep 'last-image$'); do
+  xfconf-query -c xfce4-desktop -p "$prop" -s "$WALL" 2>/dev/null
+done
+if command -v xrandr >/dev/null 2>&1; then
+  xrandr --listmonitors 2>/dev/null | awk 'NR>1 {print $NF}' | \
+  while read -r mon; do
+    [ -n "$mon" ] && set_wall "$mon"
+  done
+fi
+xfdesktop --reload >/dev/null 2>&1
+MARKER="$HOME/.local/state/hatebeak/cheat-shown"
+if [ ! -f "$MARKER" ]; then
+    mkdir -p "$(dirname "$MARKER")"; touch "$MARKER"
+    xfce4-terminal -e "less /usr/share/hatebeakos/cheat.txt" &
+fi
+/usr/local/bin/hatebeak-fart >/dev/null 2>&1 &

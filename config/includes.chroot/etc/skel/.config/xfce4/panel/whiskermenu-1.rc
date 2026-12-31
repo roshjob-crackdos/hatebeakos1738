@@ -1,0 +1,6 @@
+button-icon=/usr/share/hatebeakos/sprites/parrot-idle.png
+button-title=Hatebeak
+show-button-title=false
+show-button-icon=true
+menu-width=450
+menu-height=500

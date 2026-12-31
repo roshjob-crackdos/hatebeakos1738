@@ -1,0 +1,53 @@
+#!/bin/bash
+# crack'dOS Half Baked — Build 12: build the Broadcom STA (wl) module for
+# the chroot kernel. BCM43142 (PCI 14e4:4365, the MintBox WiFi card) is NOT
+# supported by b43 (Linux Wireless b43 device table: "no", alternative wl)
+# — wl from broadcom-sta-dkms is the only driver. The package postinst
+# could not build it (DKMS autoinstall targets the host kernel, whose
+# headers are absent in the chroot; early hook 0050 disabled autoinstall),
+# so build explicitly for the chroot kernel here, then depmod. Fails loudly
+# on any problem: a silent skip would ship an image with no MintBox WiFi.
+set -euo pipefail
+umask 022
+
+KVER="$(ls /lib/modules)"
+[ "$(printf '%s\n' "$KVER" | wc -l)" -eq 1 ] || { echo "FATAL: expected exactly 1 kernel in /lib/modules, found: $KVER"; exit 1; }
+echo "Building broadcom-sta wl module for kernel $KVER"
+
+# Headers for the chroot kernel must be present (linux-headers-amd64 via
+# --linux-packages). Fail loudly if not.
+[ -d "/lib/modules/$KVER/build" ] || { echo "FATAL: kernel headers missing for $KVER"; exit 1; }
+
+# (Re)add the module source to DKMS — the postinst skipped the add when
+# autoinstall was disabled — then build+install for the chroot kernel.
+STA_VER="$(sed -n 's/^PACKAGE_VERSION="\(.*\)"/\1/p' /usr/src/broadcom-sta-*/dkms.conf | head -n1)"
+[ -n "$STA_VER" ] || { echo "FATAL: broadcom-sta dkms.conf not found"; exit 1; }
+dkms add -m broadcom-sta -v "$STA_VER" 2>/dev/null || true
+dkms install -m broadcom-sta -v "$STA_VER" -k "$KVER" --force
+
+depmod -a "$KVER"
+
+# Verify: wl.ko installed, vermagic matches the chroot kernel, PCI alias
+# present, conflicting-module blacklist shipped.
+# NOTE: DKMS installs the module COMPRESSED (wl.ko.xz) on Debian, because
+# the stock kernel ships compressed modules — asserting on the literal
+# wl.ko path fails even when the build succeeded (Build 12 retry1).
+# NOTE: wl carries NO device-specific PCI alias. It matches by class
+# (pci:v*d*sv*sd*bc02sc80i* — PCI class 0280, Network controller),
+# which is what binds it to the BCM43142. Assert the class alias (or a
+# device-specific one, if a future STA release adds it), never the
+# device ID alone (Build 12 retry1 would have failed that next).
+WLKO="$(ls /lib/modules/$KVER/updates/dkms/wl.ko /lib/modules/$KVER/updates/dkms/wl.ko.xz /lib/modules/$KVER/updates/dkms/wl.ko.gz /lib/modules/$KVER/updates/dkms/wl.ko.zst 2>/dev/null | head -n1 || true)"
+[ -n "$WLKO" ] || { echo "FATAL: wl.ko not built (no wl.ko* in updates/dkms)"; exit 1; }
+echo "wl module installed: $WLKO"
+modinfo "$WLKO" | grep -F "vermagic:" | grep -F -q "$KVER" || { echo "FATAL: wl.ko vermagic mismatch"; exit 1; }
+modinfo -F alias "$WLKO" | grep -F -q -e 'pci:v*d*sv*sd*bc02sc80i*' -e 'pci:v000014E4d00004365' || { echo "FATAL: wl.ko has no usable PCI alias"; exit 1; }
+[ -f /etc/modprobe.d/broadcom-sta-dkms.conf ] || { echo "FATAL: broadcom-sta blacklist missing"; exit 1; }
+grep -q "^blacklist b43$" /etc/modprobe.d/broadcom-sta-dkms.conf || { echo "FATAL: b43 not blacklisted"; exit 1; }
+
+# Autoinstall block no longer needed: all dkms packages are installed and
+# the module is built. Remove it so an installed system behaves normally
+# for future dkms work.
+rm -f /etc/dkms/no-autoinstall
+
+echo "0350-broadcom-wl hook done"

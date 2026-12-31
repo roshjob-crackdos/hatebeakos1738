@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""squawk — HatebeakOS package cloak for APT.
+
+Third sibling of merlin (crack'dOS) and vegeta (LinuxAbridged).
+APT does all real work underneath; squawk renders the lines and
+withholds approval. Stdlib only.
+
+Hard rules (Morgan's spec v2, 2026-12-27):
+- Real apt subcommand names always work. Character verbs are
+  additions, never replacements.
+- --raw strips itself and execs apt verbatim, environment untouched.
+- Exit codes preserved exactly. Real error lines pass through verbatim.
+- Color only on a tty; NO_COLOR respected. Scarlet is rationed:
+  denial/error emphasis only, never routine output.
+- Satire never obscures function: package names, versions, sizes,
+  prompts, and yes/no questions stay plain and unambiguous.
+- "...pretty bird" is rationed: failure / denial only. Never on
+  success, never on routine progress.
+- Banner on help/version only. Routine commands get one dry line max.
+  Contempt is quiet.
+"""
+import os
+import re
+import signal
+import subprocess
+import sys
+
+VERSION = "0.1"
+
+_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+BOLD = "\033[1m" if _COLOR else ""
+DIM = "\033[2m" if _COLOR else ""
+SCARLET = "\033[38;5;203m" if _COLOR else ""  # urgent/denial only
+RESET = "\033[0m" if _COLOR else ""
+
+# Character verb -> apt-get verb. Real names map to themselves.
+# molt is a pure upgrade alias: it never chains update, and it must
+# not grow kernel-eating powers (that's full-molt, a separate verb).
+_ALIASES = {
+    "take": "install", "install": "install",
+    "release": "remove", "remove": "remove",
+    "bite": "purge", "purge": "purge",
+    "preen": "autoremove", "autoremove": "autoremove",
+    "shed": "clean", "clean": "clean",
+    "update": "update",
+    "molt": "upgrade", "upgrade": "upgrade",
+    "full-molt": "dist-upgrade", "full-upgrade": "dist-upgrade",
+    "dist-upgrade": "dist-upgrade",
+}
+_QUERY = {"forage": "search", "search": "search",
+          "stare": "show", "show": "show", "info": "show",
+          "flock": "list", "list": "list"}
+_NEEDS_PKG = {"install", "remove", "purge"}
+
+# One dry line max, and only where the spec allows one.
+_START_LINE = {
+    "install": "SQUAWK. Fine. Installing.",
+    "upgrade": "Molting season. Hold still.",
+    "dist-upgrade": "Molting season. Hold still.",
+}
+_SUCCESS_LINE = {
+    "remove": "Released. He won't miss it.",
+    "purge": "Bitten clean out.",
+}
+
+
+def banner():
+    print(f"{BOLD}squawk{RESET} {DIM}— HatebeakOS package cloak "
+          f"(APT underneath). Fat Parrots Can't Fly.{RESET}", flush=True)
+
+
+def usage():
+    banner()
+    print("""
+Usage: squawk [--raw] <command> [packages...]
+
+  take      <pkg...>   take a package                 (apt: install)
+  release   <pkg...>   release a package              (apt: remove)
+  bite      <pkg...>   bite it clean out, config too  (apt: purge)
+  preen                drop what nothing needs        (apt: autoremove)
+  shed                 empty the seed cache           (apt: clean)
+  forage    <term>     forage the repositories        (apt: search)
+  stare     <pkg>      stare at a package             (apt: show)
+  flock                list what's in the cage        (apt: list)
+  update               check for new feathers         (apt: update)
+  molt                 molt                           (apt: upgrade)
+  full-molt            molt, kernels and all          (apt: full-upgrade)
+
+  --dry-run            preview only
+  --raw                hand straight to apt, no cloak (coward mode)
+  --version            squawk's version
+
+Real apt names always work too. SQUAWK_FERAL=1 if you want mockery.""")
+
+
+# Real errors are never cloaked: matched lines pass through verbatim
+# (with a scarlet ✗) and apt's exit code propagates.
+_ERROR_RES = [
+    re.compile(r"^(E|W):"),
+    re.compile(r"^Err:"),  # failed repository fetches during update
+    re.compile(r"^dpkg(-deb)?:"),
+    re.compile(r"^Errors were encountered"),
+    re.compile(r"returned error exit status"),
+]
+
+
+def _is_error(line):
+    return any(p.search(line) for p in _ERROR_RES)
+
+
+# Interactive prompts apt/sudo print WITHOUT a trailing newline: when the
+# buffered output ends in one of these shapes, the child is blocked waiting
+# for the user, so flush it immediately instead of looking frozen.
+_PROMPT_RE = re.compile(
+    r"(?:Do you want to continue\?\s*\[[^\]]+\]\s*"
+    r"|(?:\[sudo\]\s*)?password for [^:\r\n]+:\s*)$",
+    re.IGNORECASE,
+)
+
+
+def _apt_env():
+    """Stable English environment for cloaked subprocesses.
+
+    The translation table matches English apt/dpkg output, so cloaked
+    commands run under LC_ALL=C regardless of locale. --raw never uses
+    this: it preserves the user's environment exactly.
+    """
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    env["LANG"] = "C"
+    env["LANGUAGE"] = "C"
+    return env
+
+
+# Row order is load-bearing (spec v2): Get pkg > index > other;
+# package-lists Done before generic; database count before no-count;
+# Inst-upgrade before Inst-new.
+TRANSLATIONS = [
+    (re.compile(r"^Get:\d+ \S+ \S+ \S+ (\S+) \S+ ([^\s\[]+) \[([^\]]+)\]"),
+     r"stealing \1 (\2) [\3]…"),
+    (re.compile(r"^Get:\d+ \S+ (\S+) \S+.*$"), r"raiding the \1 seed stash…"),
+    (re.compile(r"^Get:\d+ (\S+).*$"), r"stealing from \1…"),
+    (re.compile(r"^Hit:\d+ \S+ (\S+).*$"), r"seed stash already current (\1)"),
+    (re.compile(r"^Ign:\d+ \S+ (\S+).*$"), r"dead source, ignoring it (\1)"),
+    (re.compile(r"^Fetched (\S+ \S+) in (\S+)"), r"stole \1 in \2"),
+    (re.compile(r"^Reading package lists\.\.\. Done$"), "seed stash counted"),
+    (re.compile(r"^Reading package lists\.\.\."), "counting the seed stash…"),
+    (re.compile(r"^Building dependency tree\.\.\.( Done)?$"), "sorting the flock…"),
+    (re.compile(r"^Reading state information\.\.\.( Done)?$"), "checking the cage…"),
+    (re.compile(r"^\(Reading database \.\.\. (\d+) files.*$"),
+     r"checking the cage (\1 files)…"),
+    (re.compile(r"^\(Reading database \.\.\..*$"), "checking the cage…"),
+    (re.compile(r"^Calculating upgrade\.\.\.( Done)?$"), "planning the molt…"),
+    (re.compile(r"^The following NEW packages will be installed:"),
+     "these will be taken:"),
+    (re.compile(r"^The following additional packages will be installed:"),
+     "these come with them:"),
+    (re.compile(r"^The following packages will be REMOVED:"),
+     "these will be released:"),
+    (re.compile(r"^The following packages will be upgraded:"),
+     "these will molt:"),
+    (re.compile(r"^The following packages will be DOWNGRADED:"),
+     "these go backwards:"),
+    (re.compile(r"^The following packages have been kept back:"),
+     "these are held back. He noticed."),
+    (re.compile(r"^The following packages were automatically installed "
+                r"and are no longer required:$"),
+     "these are no longer needed:"),
+    (re.compile(r"^Use 'apt autoremove' to remove them\.$"),
+     "preen them anytime (squawk preen)"),
+    (re.compile(r"^Suggested packages:"), "you might also steal:"),
+    (re.compile(r"^Recommended packages:"), "recommended flockmates:"),
+    (re.compile(r"^Need to get (.*) of archives\."), r"weight: \1 to steal"),
+    (re.compile(r"^After this operation, (.*)\."), r"on disk after: \1"),
+    # debconf note when stdin isn't a tty under squawk's pipe (harmless;
+    # --raw keeps it exact)
+    (re.compile(r"^dpkg-preconfigure: unable to re-open stdin.*$"),
+     "note: stdin unavailable to dpkg-preconfigure "
+     "(harmless under squawk — install continues)"),
+    (re.compile(r"^Selecting previously unselected package (\S+)\.$"),
+     r"choosing \1…"),
+    (re.compile(r"^Preparing to unpack \S+/([^_]+)_.*$"), r"cracking \1 open…"),
+    (re.compile(r"^Unpacking (\S+) \(([^)]+)\).*$"), r"shelling \1 (\2)…"),
+    (re.compile(r"^Setting up (\S+) \(([^)]+)\).*$"), r"perching \1 (\2)…"),
+    (re.compile(r"^Removing (\S+) \(([^)]+)\).*$"), r"releasing \1 (\2)…"),
+    (re.compile(r"^Processing triggers for (\S+) \(([^)]+)\).*$"),
+     r"settling feathers (\1 \2)…"),
+    # apt-get -s simulation lines (dry-run previews)
+    (re.compile(r"^Inst (\S+) \[[^\]]+\] \(([^)]+)\)"), r"would molt \1 (\2)"),
+    (re.compile(r"^Inst (\S+) \(([^)]+)\)"), r"would take \1 (\2)"),
+    (re.compile(r"^Conf (\S+) \(([^)]+)\)"), r"would perch \1 (\2)"),
+    (re.compile(r"^Remv (\S+)"), r"would release \1"),
+    (re.compile(r"^Package '([^']+)' is not installed, so not removed$"),
+     r"\1 isn't here, so nothing to release"),
+]
+
+_TALLY_RE = re.compile(
+    r"^(\d+) upgraded, (\d+) newly installed, (\d+) to remove "
+    r"and (\d+) not upgraded\.$")
+
+# Set by main() before a cloaked run so the tally can speak in context.
+_VERB = ""
+
+
+def translate_line(line):
+    if _is_error(line):
+        return f"{SCARLET}✗{RESET} {line}"  # verbatim, never hidden
+    m = _TALLY_RE.match(line)
+    if m:
+        if _VERB in ("upgrade", "dist-upgrade") and \
+                m.groups() == ("0", "0", "0", "0"):
+            return "No new feathers."
+        return (f"tally: {m.group(1)} molted, {m.group(2)} newly taken, "
+                f"{m.group(3)} released, {m.group(4)} held")
+    for pat, repl in TRANSLATIONS:
+        if pat.search(line):
+            return pat.sub(repl, line)
+    return line
+
+
+def _emit_raw(line):
+    """Emit one raw output line, handling \\r the way apt/dpkg use it.
+
+    apt runs dpkg in a PTY, so dpkg lines end with CRLF and progress
+    updates redraw with bare \\r. Split on \\r, drop empties, collapse
+    consecutive "(Reading database" progress redraws to the final one.
+    """
+    parts = [p for p in line.split("\r") if p]
+    out = []
+    for p in parts:
+        if p.startswith("(Reading database") and out and \
+                out[-1].startswith("(Reading database"):
+            out[-1] = p
+        else:
+            out.append(p)
+    for p in out:
+        print(translate_line(p), flush=True)
+
+
+def run(cmd):
+    """Run cmd cloaked, streaming output line-by-line.
+
+    Reads in chunks so interactive prompts reach the user before apt
+    blocks waiting for an answer; stdin is inherited so the answer
+    reaches apt. Returns apt's exit code (128+signal if killed).
+    """
+    try:
+        # start_new_session: own process group so Ctrl-C can clean up
+        # the whole sudo→apt→dpkg chain.
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, env=_apt_env(),
+                                start_new_session=True)
+    except FileNotFoundError:
+        print(f"{SCARLET}✗ couldn't run {cmd[0]} — not found.{RESET}",
+              file=sys.stderr)
+        return 127
+    buf = ""
+    try:
+        while True:
+            chunk = os.read(proc.stdout.fileno(), 4096)
+            if not chunk:
+                break
+            buf += chunk.decode("utf-8", errors="replace")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                _emit_raw(line)
+            if _PROMPT_RE.search(buf):
+                print(translate_line(buf), end="", flush=True)
+                buf = ""
+    except KeyboardInterrupt:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            proc.terminate()
+        proc.wait()
+        print(f"\n{SCARLET}✗ interrupted — apt stopped.{RESET}",
+              file=sys.stderr)
+        return 130
+    if buf:
+        _emit_raw(buf)
+    rc = proc.wait()
+    return 128 + (-rc) if rc < 0 else rc
+
+
+def _priv(cmd):
+    """Prefix sudo only when not already root."""
+    return cmd if os.geteuid() == 0 else ["sudo"] + cmd
+
+
+def _capture(cmd):
+    """Run a read-only apt/dpkg query; stderr is never swallowed."""
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          errors="replace", env=_apt_env())
+
+
+def _pretty_bird(rc):
+    """Failure gets exactly one line. Success and Ctrl-C get silence."""
+    if rc not in (0, 130):
+        print(f"{DIM}...pretty bird.{RESET}", file=sys.stderr)
+    return rc
+
+
+# ---------------------------------------------------------------- feral
+# Opt-in only (SQUAWK_FERAL=1). Typo'd verbs get repeated back
+# mockingly, escalating: 1st mimic, 2nd judge, 3rd stare. Counter
+# follows the vegeta state pattern; the joke never breaks the tool,
+# never blocks, never delays, never fakes a failure.
+
+def _typo_count_file():
+    base = os.path.join(
+        os.environ.get("XDG_STATE_HOME")
+        or os.path.expanduser("~/.local/state"),
+        "squawk",
+    )
+    return os.path.join(base, "typo-count")
+
+
+def _bump_typo_count():
+    try:
+        with open(_typo_count_file()) as f:
+            n = max(0, int(f.read().strip() or 0))
+    except (OSError, ValueError):
+        n = 0
+    n += 1
+    try:
+        os.makedirs(os.path.dirname(_typo_count_file()), exist_ok=True)
+        with open(_typo_count_file(), "w") as f:
+            f.write(f"{n}\n")
+    except OSError:
+        pass  # a state file must never break the tool
+    return n
+
+
+def unknown_verb(cmd):
+    if os.environ.get("SQUAWK_FERAL") == "1":
+        n = _bump_typo_count()
+        if n == 1:
+            print(f'"{cmd}."', file=sys.stderr)  # mimic
+        elif n == 2:
+            print(f'"{cmd}." He heard you the first time.',
+                  file=sys.stderr)  # judge
+        else:
+            print("...", file=sys.stderr)  # stare
+    else:
+        print(f"{SCARLET}✗ unknown verb: {cmd}{RESET}", file=sys.stderr)
+        usage()
+        return _pretty_bird(1)
+    usage()
+    return 1
+
+
+def bloop():
+    # The full routine. No useful output. This is the point.
+    print("BLEE BLEH BLOOP.")
+    return 0
+
+
+def main(argv):
+    global _VERB
+    if "--raw" in argv:
+        # No cloak at all: apt's exact words, environment untouched.
+        # Only --raw itself is stripped.
+        argv = [a for a in argv if a != "--raw"]
+        try:
+            return subprocess.call(["apt"] + argv)
+        except FileNotFoundError:
+            print(f"{SCARLET}✗ couldn't run apt — not found.{RESET}",
+                  file=sys.stderr)
+            return 127
+    dry = "--dry-run" in argv
+    argv = [a for a in argv if a != "--dry-run"]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        usage()
+        return 0
+    if argv[0] in ("--version", "version"):
+        banner()
+        print(f"squawk {VERSION}")
+        return 0
+    cmd, args = argv[0], argv[1:]
+    if cmd == "bloop":
+        return bloop()
+
+    if cmd in _QUERY:
+        query = _QUERY[cmd]
+        if query in ("search", "show") and not args:
+            print(f"{SCARLET}✗ squawk needs a target — give it a "
+                  f"package name.{RESET}", file=sys.stderr)
+            return _pretty_bird(1)
+        if query == "search":
+            out = _capture(["apt-cache", "search"] + args)
+            found = False
+            for line in out.stdout.splitlines():
+                name, _, desc = line.partition(" - ")
+                print(f"{BOLD}{name}{RESET} {DIM}— {desc}{RESET}")
+                found = True
+            if out.stderr.strip():
+                print(out.stderr.strip(), file=sys.stderr)
+            if not found and out.returncode == 0:
+                print(f"{DIM}Nothing worth stealing.{RESET}")
+            return _pretty_bird(out.returncode)
+        if query == "show":
+            out = _capture(["apt-cache", "show"] + args)
+            shown, in_desc = [], False
+            for line in out.stdout.splitlines():
+                if not line.strip() and shown:
+                    break  # end of first stanza
+                if line.startswith(("Package:", "Version:", "Homepage:")):
+                    shown.append(line)
+                    in_desc = False
+                elif line.startswith(("Description:", "Description-en:")):
+                    shown.append("Description:" + line.split(":", 1)[1])
+                    in_desc = True
+                elif in_desc and line.startswith(" "):
+                    shown.append(line)
+                else:
+                    in_desc = False
+            if shown:
+                print("\n".join(shown[:30]))
+            elif out.stdout.strip():
+                print(out.stdout[:2000])
+            if out.stderr.strip():
+                print(out.stderr.strip(), file=sys.stderr)
+            return _pretty_bird(out.returncode)
+        # flock / list: truly installed only, not config-file ghosts.
+        out = _capture(["dpkg-query", "-W",
+                        "-f=${Package}\t${Version}\t${Status}\n"])
+        lines = []
+        for raw in out.stdout.splitlines():
+            name, _, rest = raw.partition("\t")
+            ver, _, status = rest.partition("\t")
+            if status == "install ok installed":
+                lines.append((name, ver))
+        for name, ver in lines[:50]:
+            print(f"{BOLD}{name:<32}{RESET} {DIM}{ver}{RESET}")
+        if len(lines) > 50:
+            print(f"{DIM}(showing first 50 of {len(lines)} — "
+                  f"pipe to grep to filter){RESET}")
+        else:
+            print(f"{DIM}({len(lines)} in the cage){RESET}")
+        if out.stderr.strip():
+            print(out.stderr.strip(), file=sys.stderr)
+        return _pretty_bird(out.returncode)
+
+    if cmd not in _ALIASES:
+        return unknown_verb(cmd)
+
+    verb = _ALIASES[cmd]
+    _VERB = verb
+    if verb in _NEEDS_PKG and not args:
+        print(f"{SCARLET}✗ squawk needs a target — give it a "
+              f"package name.{RESET}", file=sys.stderr)
+        return _pretty_bird(1)
+    if verb in _START_LINE and not dry:
+        print(_START_LINE[verb], flush=True)
+    if dry and verb == "update":
+        # apt-get update -s errors (verified); say so plainly instead.
+        print("dry-run: update has no simulation. Nothing refreshed.")
+        return 0
+    apt_cmd = ["apt-get", verb] + (["-s"] if dry else []) + args
+    rc = run(apt_cmd if dry else _priv(apt_cmd))
+    if rc == 0 and not dry and verb in _SUCCESS_LINE:
+        print(_SUCCESS_LINE[verb])
+    return _pretty_bird(rc)
+
+
+if __name__ == "__main__":
+    try:
+        _code = main(sys.argv[1:])
+        sys.stdout.flush()
+    except KeyboardInterrupt:
+        print(f"\n{SCARLET}✗ interrupted.{RESET}", file=sys.stderr)
+        _code = 130
+    except BrokenPipeError:
+        # Downstream closed (e.g. `squawk flock | head`): exit quietly.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        _code = 0
+    sys.exit(_code)

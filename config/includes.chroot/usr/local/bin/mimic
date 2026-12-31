@@ -1,0 +1,5 @@
+#!/bin/sh
+echo "mimic: Metasploit is not installed. He refuses to carry 400 tools to use three."
+echo "Want it anyway: squawk take metasploit-framework (needs a repo that carries it; Debian main does not)."
+echo "...pretty bird."
+exit 1

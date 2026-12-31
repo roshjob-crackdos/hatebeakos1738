@@ -1,0 +1,17 @@
+#!/bin/sh
+# crack'dOS Half Baked — Build 12: disable DKMS autoinstall during package
+# installation. broadcom-sta-dkms's postinst runs `dkms autoinstall`, which
+# builds for the RUNNING kernel — but inside the live-build chroot, uname
+# reports the HOST kernel (Ubuntu 7.0.0-44-generic), whose headers are not
+# in the chroot, so the build fails and the postinst (set -e, exit $res)
+# aborts the whole package install. The /etc/dkms/no-autoinstall switch
+# makes dkms's common.postinst exit 0 without building. The wl module is
+# built explicitly for the chroot kernel by hook 0350, which removes this
+# switch again. This hook runs in lb_chroot_early_hooks, BEFORE
+# lb_chroot_install-packages, so the switch is in place when the postinst
+# runs. (File must end .chroot_early: that is the glob lb_chroot_early_hooks
+# uses. It runs INSIDE the chroot.)
+set -e
+mkdir -p /etc/dkms
+touch /etc/dkms/no-autoinstall
+echo "0050-dkms-noautoinstall hook done"

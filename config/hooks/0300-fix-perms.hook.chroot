@@ -1,0 +1,13 @@
+#!/bin/bash
+# HatebeakOS — umask-007 signature repair (from crack'dOS Build 11 lesson).
+set -euo pipefail
+umask 022
+find / -xdev -type d \( -perm 770 -o -perm 2770 \) -exec chmod 755 {} + 2>/dev/null || true
+for d in /usr/local/bin /usr/share/hatebeakos /etc/skel /etc/xdg /etc/X11; do
+  find "$d" -type d -exec chmod 755 {} + 2>/dev/null || true
+  [ -d "$d" ] || continue
+  find "$d" -type f -perm 660 -exec chmod 644 {} + 2>/dev/null || true
+  find "$d" -type f -perm 770 -exec chmod 755 {} + 2>/dev/null || true
+done
+chmod 755 /usr/local/bin/squawk /usr/lib/live/config/0040-hatebeak-password /etc/skel/.config/xfce4/autostart.sh 2>/dev/null || true
+echo "0300-fix-perms hook done"

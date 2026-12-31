@@ -1,0 +1,3 @@
+#!/bin/sh
+# HatebeakOS alias: seedcracker is john. Real name always works too.
+exec john "$@"

@@ -1,0 +1,15 @@
+label live-@FLAVOUR@
+	menu label ^Live HatebeakOS (@FLAVOUR@) - Fat Parrots Can't Fly
+	menu default
+	kernel @KERNEL@
+	append initrd=@INITRD@ boot=live config @LB_BOOTAPPEND_LIVE@
+
+label live-@FLAVOUR@-persistence
+	menu label Live + ^persistence (partition labeled persistence, NOT encrypted)
+	kernel @KERNEL@
+	append initrd=@INITRD@ boot=live config @LB_BOOTAPPEND_LIVE@ persistence
+
+label live-@FLAVOUR@-failsafe
+	menu label Live HatebeakOS (@FLAVOUR@ failsafe)
+	kernel @KERNEL@
+	append initrd=@INITRD@ boot=live config @LB_BOOTAPPEND_LIVE@ @LB_BOOTAPPEND_FAILSAFE@

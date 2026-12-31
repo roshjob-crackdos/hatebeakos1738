@@ -1,0 +1,12 @@
+#!/bin/bash
+# Rare fart puff. First after 1h, then every 2-6h. Opt out:
+# HATEBEAK_NO_FART=1 or touch ~/.config/hatebeak/no-fart
+[ -n "$HATEBEAK_NO_FART" ] && exit 0
+[ -f "$HOME/.config/hatebeak/no-fart" ] && exit 0
+sleep "${HATEBEAK_FART_FIRST:-3600}"
+while :; do
+  [ -f "$HOME/.config/hatebeak/no-fart" ] && exit 0
+  notify-send -i /usr/share/hatebeakos/sprites/parrot-fart-1.png \
+    -t 6000 "Hatebeak" "....but we do fart." 2>/dev/null || true
+  sleep $((7200 + RANDOM % 14401))
+done

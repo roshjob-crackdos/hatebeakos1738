@@ -1,0 +1,42 @@
+#!/bin/bash
+# HatebeakOS v1 — identity, services, hardening. Fat Parrots Can't Fly.
+set -euo pipefail
+umask 022
+
+# OS identity
+OSR="$(readlink -f /etc/os-release)"
+sed -i 's/^NAME=.*/NAME="HatebeakOS"/' "$OSR"
+sed -i 's/^VERSION=.*/VERSION="v2 (live)"/' "$OSR"
+sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="HatebeakOS v2 — Fat Parrots Can'"'"'t Fly"/' "$OSR"
+sed -i 's/^VERSION_CODENAME=.*/VERSION_CODENAME=hatebeak/' "$OSR"
+grep -q '^IMAGE_ID=' "$OSR" || echo 'IMAGE_ID="hatebeak"' >> "$OSR"
+grep -q '^BUILD_ID=' "$OSR" || echo "BUILD_ID=$(date -u +%Y%m%dT%H%M%SZ)" >> "$OSR"
+echo "hatebeak" > /etc/hostname
+
+# Services: LightDM (XFCE), NetworkManager, resolved, Bluetooth, UFW.
+systemctl enable lightdm.service NetworkManager.service systemd-resolved.service ufw.service
+systemctl enable bluetooth.service 2>/dev/null || true
+systemctl mask apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true
+# SSH off: openssh-server is not installed; mask anyway if any unit exists.
+systemctl mask ssh.service ssh.socket 2>/dev/null || true
+
+# Root login locked.
+passwd -l root || true
+
+# DNS through systemd-resolved stub.
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+
+# Executable bits + perms for shipped scripts/assets.
+chmod 755 /usr/local/bin/squawk /usr/local/bin/beakscan /usr/local/bin/seedcracker \
+  /usr/local/bin/cagebreak /usr/local/bin/manybeaks /usr/local/bin/mimic \
+  /usr/local/bin/regurgitate /usr/lib/live/config/0040-hatebeak-password \
+  /usr/local/bin/hatebeak-autostart /usr/local/bin/hatebeak-fart
+chmod 644 /usr/share/hatebeakos/cheat.txt /usr/share/hatebeakos/README.md \
+  /usr/share/hatebeakos/eye-wallpaper.png /usr/share/hatebeakos/login-squawk.wav
+find /usr/share/hatebeakos -type d -exec chmod 755 {} +
+find /usr/share/hatebeakos -type f -exec chmod 644 {} +
+
+# XFCE session must exist for LightDM (fail loudly if packaging changed).
+test -f /usr/share/xsessions/xfce.desktop
+
+echo "0100-hatebeak hook done"

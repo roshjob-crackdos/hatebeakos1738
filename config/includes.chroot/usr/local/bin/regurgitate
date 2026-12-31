@@ -1,0 +1,5 @@
+#!/bin/sh
+echo "regurgitate: Burp Suite is not installed. He refuses to carry 400 tools to use three."
+echo "Want it anyway: squawk forage burp, then squawk take what your repos actually carry (Debian main does not carry Burp)."
+echo "...pretty bird."
+exit 1

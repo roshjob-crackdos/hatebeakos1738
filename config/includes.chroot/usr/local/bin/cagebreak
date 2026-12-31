@@ -1,0 +1,3 @@
+#!/bin/sh
+# HatebeakOS alias: cagebreak is aircrack-ng. Real name always works too.
+exec aircrack-ng "$@"

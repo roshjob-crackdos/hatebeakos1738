@@ -1,0 +1,26 @@
+HatebeakOS login squawk candidates — license credits
+Retrieved 2026-12-27. All three CC0 1.0 (Creative Commons Zero): copy/modify/distribute, commercial use, no permission/attribution required. Attribution recorded anyway.
+Note: originals on Freesound require login to download; files here are the public HQ previews from cdn.freesound.org, trimmed/normalized to mono 44.1kHz wav, peak -1dB. License verified on each Freesound source page 2026-12-27.
+
+1. cand1-goffins-cockatoo.wav (0.64s)
+   "Parrots - Goffin's Cockatoo, Squawk" by TheKingOfGeeks360
+   Source: https://freesound.org/people/TheKingOfGeeks360/sounds/759965/
+   Preview: https://cdn.freesound.org/previews/759/759965_15895934-hq.mp3
+   License: CC0 1.0 — "Creative Commons 0 / You can copy, modify, distribute and perform the sound, even for commercial purposes, all without the need of asking permission to the author."
+   Original: wav 0.696s 44.1kHz stereo.
+
+2. cand2-blue-gold-macaw.wav (0.63s)
+   "Parrots - Blue-and-Gold Macaw, Squawk" by TheKingOfGeeks360
+   Source: https://freesound.org/people/TheKingOfGeeks360/sounds/879960/
+   Preview: https://cdn.freesound.org/previews/879/879960_15895934-hq.mp3
+   License: CC0 1.0 (same wording as above, verified on source page)
+   Original: wav 0.626s 48kHz stereo, recorded LG Stylus 2022.
+
+3. cand3-green-cheek-conure.wav (0.82s)
+   "Parrot Screaming Chirps" by samrad20 (green cheek conures)
+   Source: https://freesound.org/people/samrad20/sounds/856996/
+   Preview: https://cdn.freesound.org/previews/856/856996_13888274-hq.mp3
+   License: CC0 1.0 (same wording as above, verified on source page)
+   Original: m4a 0.998s 44.1kHz stereo.
+
+No African grey single squawk CC0/CC-BY under 2s found in this pass: grey results were talking/mimicry clips (CC-BY, james11111), 12s field calls, or CC-BY-SA. Openverse API was rate-limited (429) at search time.

@@ -1,0 +1,3 @@
+#!/bin/sh
+# HatebeakOS alias: beakscan is nmap. Real name always works too.
+exec nmap "$@"

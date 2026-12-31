@@ -1,0 +1,38 @@
+OI OI OI — HatebeakOS cheat sheet
+Fat Parrots Can't Fly.
+
+You are visiting. He is evaluating you.
+Persistence: boot "Live + persistence" to keep files/settings on a partition labeled persistence. Not encrypted — anyone with the stick can read it. Boot plain "Live" to save nothing.
+
+DESKTOP (XFCE — click things, he allows it)
+  Parrot, bottom-left   start menu (Whisker)
+  Super+Enter           terminal
+  Super+d               app finder / launcher
+  Super+/               this cheat sheet
+  Alt+Tab               switch windows
+  Ctrl+Alt+F2           TTY (emergency exit)
+  Tap-to-click is ON. Panel at the bottom is the perch.
+
+SQUAWK (package manager, apt underneath)
+  squawk take <pkg>     install
+  squawk release <pkg>  remove
+  squawk bite <pkg>     purge
+  squawk forage <term>  search
+  squawk stare <pkg>    show info
+  squawk flock          list installed
+  squawk update         refresh lists
+  squawk molt           upgrade
+  squawk full-molt      full upgrade
+  squawk preen          autoremove
+  squawk shed           clean cache
+  Real apt names always work. squawk --raw = plain apt, no bird.
+Tools: beakscan (nmap) · seedcracker (john) · cagebreak (aircrack-ng)
+       manybeaks (hydra) · mimic / regurgitate explain themselves.
+
+RULES OF THE CAGE
+  One squawk at login. That is the whole soundtrack.
+  Scarlet means danger. White means focus. Ash means ignore.
+  ...pretty bird is earned, not routine.
+  The parrot on the perch opens the menu. He may rarely fart.
+  Opt out: HATEBEAK_NO_FART=1. Dignity mostly intact either way.
+  No returns. Only rehoming.
